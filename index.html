@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en" data-v="202612120752">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Understanding Active Perception in MLLM-Based Robot Policies</title>
+<meta name="description" content="Active perception as part of the MLLM's decision-making process: the model itself determines whether and from which viewpoints to acquire additional observations, without additional policy training.">
+<link rel="canonical" href="https://cownowan.github.io/mllm-active-perception/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cownowan.github.io/mllm-active-perception/">
+<meta property="og:title" content="Understanding Active Perception in MLLM-Based Robot Policies">
+<meta property="og:description" content="The MLLM policy itself decides whether and from which viewpoints to acquire additional observations, without additional policy training.">
+<meta property="og:image" content="https://cownowan.github.io/mllm-active-perception/static/images/fig1.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="static/style.css?v=202612120752">
+</head>
+<body>
+
+<header id="top" class="hero">
+  <h1>Understanding Active Perception in MLLM-Based Robot Policies</h1>
+  <p class="authors">
+    <span>Sohyun An<sup>1</sup></span>
+    <span>Tong Xie<sup>1</sup></span>
+    <span>Cho-Jui Hsieh<sup>1,2</sup></span>
+  </p>
+  <p class="affil"><span><sup>1</sup>University of California, Los Angeles</span> <span><sup>2</sup>Arena</span></p>
+  <div class="logos">
+    <img src="static/logos/ucla.svg" alt="UCLA">
+    <span class="logo-arena"><img src="static/logos/arena.png" alt="">Arena</span>
+  </div>
+  <nav class="links">
+    <a href="#bibtex">BibTeX</a>
+  </nav>
+  <nav class="toc" id="toc" aria-label="Contents"></nav>
+</header>
+
+<main>
+
+<!-- ============ Figure 1 + teaser videos ============ -->
+<section id="teaser">
+  <figure class="fig">
+    <img src="static/images/fig1.png" alt="Figure 1: Active perception in MLLM-based robot policies" loading="eager">
+    <figcaption><b>Figure 1. Active perception in MLLM-based robot policies.</b> (a) Observations from predefined viewpoints may obscure task-relevant visual evidence due to occlusion, contact ambiguity, and spatial ambiguity, whereas actively requested views can reveal such evidence. (b) Without active perception, the MLLM generates physical actions based on predefined views, repeatedly attempting to grasp the drill without correctly identifying the gripper–object relationship. (c) With active perception, the same frozen MLLM determines whether and from which viewpoints to acquire additional observations before acting, enabling it to adjust its grasp based on the acquired visual evidence. Across 17 selected RoboLab tasks, active perception improves task success from 22.4% to 56.5% at a comparable API cost per success, without additional policy training. Generating requested views from existing RGB-D measurements retains much of this improvement, achieving 49.4% success.</figcaption>
+  </figure>
+
+  <div class="teaser-vid">
+    <h3 class="tv-title">Same task, same initial state: <span>“put the coffee pot in the grey bin”</span></h3>
+    <figure class="ep wide">
+      <div class="ep-h"><span class="lbl-def">Default Views</span><span class="tag fail">failure · 20 gripper closures · 60 s time limit</span></div>
+      <video data-src="static/videos/teaser_coffeepot_default_ep2.mp4" data-speed="1"></video>
+    </figure>
+    <figure class="ep wide">
+      <div class="ep-h"><span class="lbl-act">Active Views (Oracle)</span><span class="tag ok">success · 1 gripper closure · 7.8 s</span></div>
+      <video data-src="static/videos/teaser_coffeepot_active_ep2.mp4" data-speed="1"></video>
+    </figure>
+    <figure class="ep wide">
+      <div class="ep-h"><span class="lbl-act">Active Views (Recon.) <span class="lbl-note">· views reconstructed from existing RGB-D cameras</span></span><span class="tag ok">success · 1 gripper closure · 10.5 s</span></div>
+      <video data-src="static/videos/teaser_coffeepot_recon_ep2.mp4" data-speed="1"></video>
+    </figure>
+    <p class="recon-note"><b>Without the complete environment state.</b> In real-world settings, the complete environment state is generally unavailable. Active Views (Recon.) generates each requested view from the RGB-D measurements of the existing cameras: a colored point cloud is constructed from these measurements, and the robot is rendered from its known geometric model. Black regions correspond to areas not captured by the original cameras. Even under this constraint, active perception retains much of its improvement (49.4% vs. 22.4% success on RoboLab).</p>
+    <p class="vnote">CoffeePotInBin, episode 2. Under Default Views, the model repeatedly attempts to grasp the pot but fails to complete the task. Under both Active Views configurations, the model requests additional observations to inspect the alignment between the gripper pads and the pot handle, assess grasp engagement before lifting, and examine the spatial relationship between the pot and the bin during placement. The right panel shows each requested view and its stated observation purpose. Played at 2×; the video pauses for 1 s at every requested view, and for 0.5 s at decisions made without one.</p>
+  </div>
+</section>
+
+<section id="highlights">
+  <div class="stats">
+    <div class="stat-main">
+      <span class="stat-title">Success rate on 17 RoboLab tasks</span>
+      <div class="trio">
+        <div><b class="c-def">22.4%</b><span><i>Default Views</i><br>predefined cameras only</span></div>
+        <div><b class="c-act">56.5%</b><span><i>Active Views (Oracle)</i><br>views rendered from the complete environment state</span></div>
+        <div><b class="c-act">49.4%</b><span><i>Active Views (Recon.)</i><br>views reconstructed from existing RGB-D cameras</span></div>
+      </div>
+    </div>
+    <div class="trio row2">
+      <div><b>26.7% → 51.7%</b><span>success rate on 6 Ditto-Bench Hard tasks</span></div>
+      <div><b>≈80% / 88%</b><span>of requested views adequately reveal the intended targets / provide complementary information</span></div>
+      <div><b>56% → 80%</b><span>eventual recovery rate from grasp failures</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Abstract ============ -->
+<section id="abstract" class="prose">
+  <h2>Abstract</h2>
+  <p>General-purpose multimodal large language models (MLLMs) have emerged as promising robot policies, yet their ability to perform reliable robotic manipulation remains limited. Despite evolving visual information needs during manipulation, existing MLLM-based robot policies predominantly rely on predefined viewpoints. In this work, we explore active perception as part of the MLLM’s decision-making process, allowing the model itself to determine whether and from which viewpoints to acquire additional observations, without additional policy training. Assuming access to the complete environment state for view generation, active perception improves task success rates from 22.4% to 56.5% on 17 RoboLab tasks and from 26.7% to 51.7% on 6 Ditto-Bench Hard tasks. Without access to the complete environment state, as is typical in real-world settings, RGB-D-based view generation retains much of the improvement (49.4% on RoboLab). We find that the policy identifies context-dependent visual information needs and selects viewpoints accordingly, with approximately 80% of requested views adequately revealing the intended targets and 15% partially revealing them. Beyond target visibility, 88% of requested views provide visual information complementary to existing observations. The policy leverages acquired visual evidence in action decisions, with active perception improving action success across manipulation phases and enabling more effective failure recovery. Nevertheless, failure cases reveal persistent limitations in visual interpretation, embodiment-aware planning, and reasoning about manipulation affordances.</p>
+</section>
+
+<!-- ============ 3 ============ -->
+<section id="method">
+  <h2><span class="num">1</span>Active Perception in the MLLM Decision Loop</h2>
+  <div class="split">
+    <figure class="fig narrow">
+      <img src="static/images/fig2.png" alt="Figure 2: Look–Act decision loop" loading="lazy">
+      <figcaption><b>Figure 2. Active perception as a Look–Act decision loop.</b> At each decision step, the frozen MLLM selects either Look(<i>v</i>) or Act(<i>A</i>) based on the task instruction, observations, and decision history. Look acquires an additional view generated from the complete environment state (oracle) or reconstructed from the existing fixed RGB-D cameras, updating the policy’s visual context without changing the physical state. Act executes a robot action, changing the environment state and providing feedback for subsequent decisions. The same frozen MLLM repeatedly decides whether to observe or act without additional policy training.</figcaption>
+    </figure>
+    <div class="prose">
+      <h3 class="first"><span class="snum">1.1</span>Policy under partial observability</h3>
+      <p>The underlying physical state of the environment is not directly accessible to the policy. At each physical decision step, the policy receives visual observations from <i>K</i> predefined cameras and robot state information, together with the task instruction and the record of previous observations and decisions. Conditioned on this input context, the MLLM generates a physical action along with an accompanying textual note.</p>
+      <p>While this closed-loop decision process allows the policy to adapt its actions to changes in the environment, its visual observations remain determined by the predefined sensor configuration. When the available observations do not sufficiently reveal the information needed for a physical decision, the policy cannot directly select additional viewpoints to acquire that information.</p>
+
+      <h3><span class="snum">1.2</span>Active perception as a policy decision</h3>
+      <p>We incorporate visual observation acquisition as an operation that the MLLM policy can select:</p>
+      <p class="eq">𝒰 = {Look(<i>v</i>) : <i>v</i> ∈ 𝒱} ∪ {Act(<i>A</i>) : <i>A</i> ∈ 𝒜}</p>
+      <p>Look(<i>v</i>) acquires an additional visual observation from the specified viewpoint <i>v</i>, and Act(<i>A</i>) executes a physical action <i>A</i>. Within each physical decision step, the policy may request multiple observations (up to three in our experiments) before selecting a physical action. Observation acquisition leaves the physical state unchanged, and the model makes another decision conditioned on the augmented context. We instantiate this decision process using general-purpose MLLMs, including GPT-6 Astra and GPT-6 Sol, without additional policy training.</p>
+    </div>
+  </div>
+
+  <h3><span class="snum">1.3</span>Viewpoint-conditioned observation generation</h3>
+  <div class="prose">
+    <p>Each viewpoint is parameterized as <i>v</i> = (<i>e</i>, <i>c</i>, <i>ϕ</i>): the camera position, the viewing target, and the vertical field of view, expressed in the robot-root coordinate frame. Rather than selecting from a predefined set of discrete viewpoints, the model can directly specify a viewpoint according to the targets and spatial relationships it seeks to examine. For each request, the policy receives an RGB image and its associated camera parameters.</p>
+  </div>
+  <div class="cards">
+    <div class="card">
+      <h4>Oracle Views</h4>
+      <p>An idealized setting in which the complete environment state is available for generating requested observations. We render virtual views from the complete simulator state. The state is used only for observation generation and is not directly accessible to the policy.</p>
+    </div>
+    <div class="card">
+      <h4>Reconstructed Views</h4>
+      <p>Requested observations are generated without access to the complete environment state. A colored point cloud is constructed from the RGB-D measurements of the existing cameras; the robot is represented separately using its known geometric model. Black regions correspond to areas not captured by the original cameras.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section id="evaluation">
+  <h2><span class="num">2</span>Evaluating Active Perception</h2>
+
+  <h3><span class="snum">2.1</span>Experimental setup</h3>
+  <div class="split">
+    <div class="prose">
+      <p><b>Benchmarks.</b> RoboLab encompasses diverse everyday manipulation tasks involving grasping, transportation, alignment, and placement, and provides RGB observations from two over-shoulder cameras and a wrist camera. We evaluate 17 selected tasks that highlight the manipulation limitations of existing GPT-6 Astra-based robot policies. Ditto-Bench focuses on physical interactions involving geometric constraints and contact, and provides RGB observations from an external camera and a wrist camera. We evaluate all six tasks in the Hard difficulty category.</p>
+      <p><b>Policy configurations.</b> <span class="lbl-def">Default Views</span> relies on observations from predefined cameras, and <span class="lbl-act">Active Views</span> additionally allows the model to acquire observations from viewpoints of its choice. Both settings share the same underlying MLLM, default observations, physical action interface, protocol for providing previous decision records, and initial environment configurations.</p>
+      <p><b>Metrics.</b> Task success rate (SR), along with task scores for RoboLab and peak task progress for Ditto-Bench, plus API costs and the number of physical control steps.</p>
+    </div>
+    <figure class="fig narrow">
+      <img src="static/images/figS1.png" alt="Figure S1: Default camera observations" loading="lazy">
+      <figcaption><b>Figure S1. Default camera observations in RoboLab and Ditto-Bench.</b> (a) RoboLab provides three fixed RGB camera views: over-shoulder left, over-shoulder right, and wrist. Representative observations are shown for three manipulation tasks. (b) Ditto-Bench provides two fixed RGB camera views per task: external and wrist, shown across all six Hard tasks.</figcaption>
+    </figure>
+  </div>
+
+  <h3><span class="snum">2.2</span>Effect on manipulation performance and cost</h3>
+  <div class="prose">
+    <p>Active perception improves the success rate of GPT-6 Astra on RoboLab from 22.4% to 56.5% and the average task score from 51.6% to 77.8%. Success rates improve on 12 of the 17 tasks. Notably, Active Views achieves success rates of 100% and 80% on UtensilsInMug and CoffeePotInBin, respectively, whereas Default Views fails in all evaluated episodes of both tasks.</p>
+    <p>Similar improvements are observed on Ditto-Bench Hard, where the success rate increases from 26.7% to 51.7%; on Precision Insert, which requires precise spatial alignment, it increases from 0% to 70%. With GPT-6 Sol, the success rate on RoboLab improves from 16.5% to 35.3%.</p>
+  </div>
+  <figure class="tab">
+    <figcaption><b>Table 1. Manipulation performance on selected RoboLab tasks.</b> Results are reported as success rate / task score (%), with single values indicating success rate only. T denotes the episode time limit (s). Results marked with † are obtained from Astranomy for the corresponding tasks. Active Views (Oracle) uses simulator-rendered views, whereas Active Views (Recon.) uses views generated from RGB-D reconstructions. Best nonzero success rates and task scores are independently highlighted in bold, including ties.</figcaption>
+    <div class="scroll"><img class="wide" src="static/images/tab1.png" alt="Table 1" loading="lazy"></div>
+  </figure>
+  <div class="prose">
+    <p>Although active perception incurs additional model calls, better-informed action decisions may reduce unnecessary physical actions and repeated manipulation attempts. Active Views reduces the average number of physical control steps across all three evaluation settings, and the API cost per success decreases across all settings. On the selected RoboLab tasks, Active Views matches the success rate of the previously reported Agentic policy (56.5%) while achieving a higher average task score (77.8% vs. 66.5%), at approximately one-fifteenth of the API cost ($2.32 vs. $34.91).</p>
+  </div>
+  <details class="more">
+    <summary>More results: Ditto-Bench Hard, GPT-6 Sol, and inference cost (Tables 2–4)</summary>
+    <div class="tabgrid">
+      <figure class="tab">
+        <figcaption><b>Table 2. Manipulation performance on Ditto-Bench Hard.</b> We evaluate GPT-6 Astra with and without active perception over ten episodes per task. Active Views uses oracle views. SR denotes task success rate (%), and Peak denotes mean peak task progress.</figcaption>
+        <img src="static/images/tab2.png" alt="Table 2" loading="lazy">
+      </figure>
+      <figure class="tab">
+        <figcaption><b>Table 3. Manipulation performance with GPT-6 Sol on RoboLab.</b> Results are reported as success rate / task score (%) on the same 17 tasks as in Tab. 1, with five episodes per task. We follow the experimental protocol used for the corresponding GPT-6 Astra configurations. Best nonzero success rates and task scores are independently highlighted in bold, including ties.</figcaption>
+        <img src="static/images/tab3.png" alt="Table 3" loading="lazy">
+      </figure>
+    </div>
+    <figure class="tab center">
+      <figcaption><b>Table 4. Inference cost and physical execution length.</b> SR denotes task success rate (%). $/Ep. and Steps denote the mean API cost and number of control steps per episode, respectively, computed over all or only successful episodes as indicated. $/Succ. denotes the total API cost of all episodes divided by the number of successful episodes. Parenthesized values denote task-level averages, computed by first averaging over successful episodes within each task and then across tasks with at least one success. Results marked with † are obtained from Astranomy for the corresponding RoboLab tasks, for which only task-level statistics of successful episodes are available. Control frequencies are 15 Hz for RoboLab and 30 Hz for Ditto-Bench.</figcaption>
+      <img src="static/images/tab4.png" alt="Table 4" loading="lazy">
+    </figure>
+  </details>
+
+  <h4 class="sub">Example trajectories: Default Views vs. Active Views</h4>
+  <p class="vdesc">Representative RoboLab trajectories under Default Views, Active Views (Oracle), and Active Views (Recon.) from the same initial state (Figs. S6–S9). In each, Default Views fails and both Active Views configurations successfully complete the task.</p>
+
+  <div class="vgroup" data-cols="3">
+    <div class="vgroup-head"><h4>CoffeePotInBin</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">The model requests additional observations to inspect the alignment between the gripper pads and the pot handle, assess grasp engagement before lifting, and examine the spatial relationship between the pot and the bin during placement.</p>
+    <figure class="ep"><div class="ep-h"><span>Default Views</span><span class="tag fail">failure</span></div><video data-base="static/videos/qual_CoffeePotInBin_default_ep2"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Oracle)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_CoffeePotInBin_oracle_ep2"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Recon.)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_CoffeePotInBin_recon_ep2"></video></figure>
+  </div>
+  <div class="vgroup" data-cols="3">
+    <div class="vgroup-head"><h4>PickUpGreenObject</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">Under Default Views, the model repeatedly closes the gripper without successfully lifting the object. Under Active Views, the model requests an overhead view to localize the target and additional views to examine the gripper-pad height and alignment relative to the object.</p>
+    <figure class="ep"><div class="ep-h"><span>Default Views</span><span class="tag fail">failure</span></div><video data-base="static/videos/qual_PickUpGreenObject_default_ep4"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Oracle)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_PickUpGreenObject_oracle_ep4"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Recon.)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_PickUpGreenObject_recon_ep4"></video></figure>
+  </div>
+  <div class="vgroup" data-cols="3">
+    <div class="vgroup-head"><h4>UtensilsInMug</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">Under Default Views, the model fails to complete the task within the time limit. Under Active Views, the model requests additional observations to examine the alignment between the gripper pads and utensil handles before grasping, as well as the insertion state and gripper clearance before release.</p>
+    <figure class="ep"><div class="ep-h"><span>Default Views</span><span class="tag fail">failure</span></div><video data-base="static/videos/qual_UtensilsInMug_default_ep1"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Oracle)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_UtensilsInMug_oracle_ep1"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Recon.)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_UtensilsInMug_recon_ep1"></video></figure>
+  </div>
+  <div class="vgroup" data-cols="3">
+    <div class="vgroup-head"><h4>WhiteMugInCenterOfTable</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">The model requests additional observations to examine gripper–object alignment, locate the table center, and guide the placement motion. Before releasing the mug, it requests a further observation to assess whether the mug base is supported by the tabletop.</p>
+    <figure class="ep"><div class="ep-h"><span>Default Views</span><span class="tag fail">failure</span></div><video data-base="static/videos/qual_WhiteMugInCenterOfTable_default_ep1"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Oracle)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_WhiteMugInCenterOfTable_oracle_ep1"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>Active Views (Recon.)</span><span class="tag ok">success</span></div><video data-base="static/videos/qual_WhiteMugInCenterOfTable_recon_ep1"></video></figure>
+  </div>
+
+  <h3><span class="snum">2.3</span>The role of policy-directed viewpoint selection</h3>
+  <div class="prose">
+    <p>To investigate whether the performance gains arise simply from providing additional visual information or from allowing the policy to determine viewpoints during manipulation, we compare Active Views with two alternative viewpoint strategies. Both provide two additional virtual camera observations alongside the three predefined RoboLab camera observations at every physical decision.</p>
+    <ul class="tight">
+      <li><b>Gripper-Following Views.</b> Two virtual camera viewpoints are automatically updated according to the current gripper pose, providing observations of the gripper fingers and the space between them from different directions.</li>
+      <li><b>Preselected Views.</b> Following Wang et al., the MLLM selects two viewpoints based on the task objective and initial observations. The selected viewpoints remain fixed throughout manipulation, while observations from these viewpoints are updated at every physical decision.</li>
+    </ul>
+  </div>
+  <figure class="fig">
+    <img src="static/images/figS5.png" alt="Figure S5: Additional views under alternative viewpoint strategies" loading="lazy">
+    <figcaption><b>Figure S5. Additional views under alternative viewpoint strategies.</b> Example observations from Gripper-Following Views and Preselected Views in UtensilsInMug, as the held spoon is lowered toward the mug. Both strategies provide two additional virtual camera views alongside the three predefined RoboLab observations at each physical decision step, using the same camera parameterization and rendering pipeline as ours. Left: Gripper-Following Views automatically updates two viewpoints relative to the gripper, with one observing across the gap between the finger pads (gap) and the other along the finger-closing direction (fingers). Right: Preselected Views uses two viewpoints selected by the policy MLLM following Wang et al. before execution and held fixed throughout the episode. In this example, the model selects a local view of the mug opening and a global view of the workspace. The accompanying text shows the purposes stated by the model when selecting these viewpoints.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>Gripper-Following Views and Preselected Views improve the success rate over Default Views from 10.0% to 35.0% and 27.5%, respectively, demonstrating the benefits of additional observations that complement the default views. Active Views, however, substantially outperforms both strategies, achieving a success rate of 65.0%. As the physical state and intended actions evolve throughout manipulation, so does the visual information required for decision-making. Moreover, Active Views requests an average of only 0.96 additional observations per decision and incurs a lower average API cost per episode ($4.20 compared with $5.72 and $7.60).</p>
+  </div>
+  <figure class="tab center">
+    <figcaption><b>Table 5. Comparison of viewpoint selection strategies on RoboLab.</b> Results are averaged over eight tasks with five episodes per task and policy. SR and Score denote task success rate (%) and task score (%), respectively. $/Ep. denotes the mean API cost per episode, including the pre-execution viewpoint selection cost for Preselected Views. Additional Views/Dec. denotes the average number of additional visual observations per physical decision, excluding observations from the predefined cameras.</figcaption>
+    <img src="static/images/tab5.png" alt="Table 5" loading="lazy">
+  </figure>
+
+  <h3 id="recon"><span class="snum">2.4</span>Beyond oracle observations</h3>
+  <div class="prose">
+    <p>Since the complete environment state is generally unavailable in real-world settings, we investigate whether the benefits of active perception persist when requested observations are generated from RGB-D-based scene reconstructions. Active Views (Recon.) with GPT-6 Astra achieves a success rate of 49.4% and an average task score of 72.2% on RoboLab. Although lower than those achieved with oracle observations (56.5% and 77.8%), these results retain much of the improvement over Default Views (22.4% and 51.6%). A similar trend is observed with GPT-6 Sol (16.5% → 25.9%).</p>
+  </div>
+  <figure class="tab center">
+    <figcaption><b>Table 6. Manipulation performance with oracle and reconstructed observations.</b> Results are averaged over 17 RoboLab tasks with five episodes per task and policy. SR and Score denote task success rate (%) and task score (%), respectively. Active Views (Oracle) uses observations rendered from the complete simulator state, whereas Active Views (Recon.) uses observations reconstructed from the predefined RGB-D camera measurements.</figcaption>
+    <img src="static/images/tab6.png" alt="Table 6" loading="lazy">
+  </figure>
+
+  <h4 class="sub">Oracle vs. reconstructed views</h4>
+  <div class="prose">
+    <p>Reconstructed views preserve much of the geometry captured by the predefined cameras, including task objects, supporting surfaces, and parts of the manipulation workspace. However, surfaces not captured by these cameras may appear incomplete or be absent, particularly when novel viewpoints expose unobserved object surfaces or container interiors.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/figS2.png" alt="Figure S2: Scene coverage in oracle and reconstructed views" loading="lazy">
+    <figcaption><b>Figure S2. Scene coverage in oracle and reconstructed views.</b> For each of the four RoboLab examples, the same physical scene is rendered from six viewpoints around the workspace using the complete simulator state (oracle) and a scene reconstructed from existing RGB-D measurements (recon.). The viewpoints are placed at a radius of 0.85 m and an elevation of 45°, with azimuth angles ranging from 0° to 300° in 60° increments. Reconstructed views preserve much of the geometry captured by the predefined cameras, while unobserved surfaces may appear incomplete or absent, producing black regions and gaps. These differences vary with viewing direction and become more apparent when novel viewpoints expose surfaces not captured by the predefined cameras.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>At identical requested viewpoints, despite incomplete representations of object shapes and surfaces, reconstructed observations can complement existing views by revealing spatial relationships relevant to the current decision.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/figS3.png" alt="Figure S3: Oracle and reconstructed observations at identical requested viewpoints" loading="lazy">
+    <figcaption><b>Figure S3. Oracle and reconstructed observations at identical requested viewpoints.</b> Each example corresponds to a Look request made under Active Views (Recon.) during manipulation. The scene state at the time of the request is restored, and the same viewpoint is rendered from the complete simulator state (oracle) and the reconstructed point cloud (recon.). RGB observations from the three predefined cameras used for reconstruction are shown on the left, with the model’s stated observation purpose below each example. In UtensilsInMug and CoffeePotInBin, reconstructed views preserve task-relevant spatial relationships despite incomplete scene geometry. In ToolsPickingHammer and ToolsPickingDrill, fragmented object geometry and incomplete surrounding surfaces make local contact and alignment relationships more difficult to assess.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>Nevertheless, the loss of task-relevant geometric information may affect subsequent action decisions. On RecycleCartonsVerticalCrate, incomplete surface reconstruction obscures the distinction between the side opening and the closed top of the container, leading to an incorrect placement decision.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/figS4.png" alt="Figure S4: Failure associated with incomplete reconstructed geometry" loading="lazy">
+    <figcaption><b>Figure S4. Failure associated with incomplete reconstructed geometry in RecycleCartonsVerticalCrate.</b> The crate has a side opening facing the robot and a closed top. Active Views (Oracle) succeeds in four out of five episodes, while Active Views (Recon.) does not succeed in any of the five episodes. Top: In a successful oracle trajectory, the model identifies the side opening through an additional observation and revises its initial top-down placement plan to insert the carton from the side. Bottom: In a reconstruction trajectory, incomplete representation of the crate surfaces makes the distinction between the side opening and closed top less apparent. The model places the cartons on the crate roof while incorrectly assessing them as being inside. The left panels show Look observations received by the model, while the middle and right panels show external views rendered from recorded simulator states for analysis and not provided to the model. The two rows depict separate episodes rather than a direct comparison at an identical scene state.</figcaption>
+  </figure>
+  <div class="teaser-vid">
+    <h4 class="sub">RecycleCartonsVerticalCrate episodes</h4>
+    <figure class="ep wide">
+      <div class="ep-h"><span class="lbl-act">Active Views (Oracle)</span><span class="tag ok">success</span></div>
+      <video data-src="static/videos/figS4_crate_oracle_ep2_composite.mp4" data-speed="1"></video>
+    </figure>
+    <figure class="ep wide">
+      <div class="ep-h"><span class="lbl-act">Active Views (Recon.)</span><span class="tag fail">failure</span></div>
+      <video data-src="static/videos/figS4_crate_recon_ep0_composite.mp4" data-speed="1"></video>
+    </figure>
+    <p class="vnote">Left: the left over-shoulder camera given to the policy, which shows the crate’s side opening and closed top. Right: the Look observations received by the model and their observation purposes. The two videos depict separate episodes. Played at 2×; the video pauses for 1 s at every requested view.</p>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section id="information">
+  <h2><span class="num">3</span>Understanding Visual Information Acquisition</h2>
+
+  <h3><span class="snum">3.1</span>Context-dependent information seeking</h3>
+  <div class="prose">
+    <p>We analyze the observation purposes expressed by the model in 6,696 Look requests collected on RoboLab, and categorize the requested information into six types: object and scene properties, gripper–object relationships, destination, support and stability, clearance and obstruction, and robot configuration.</p>
+    <p><b>Across manipulation phases.</b> While 83.0% of Look requests associated with Approach concern object and scene properties, 62.5% and 77.0% of requests following Alignment and Grasping, respectively, concern gripper–object relationships. Following Transport, destination-related information is requested most frequently (57.0%), whereas clearance and obstruction become prominent following Placement and Insertion (50.9%).</p>
+    <p><b>In response to execution outcomes.</b> Following normally executed lifting actions, 57.3% of Look requests concern destination-related information. Following failed lifting actions, this proportion decreases to 21.5%, while requests concerning object and scene properties increase from 39.9% to 72.6%: a shift from gathering information for subsequent manipulation to reassessing the current object and scene state.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/fig3.png" alt="Figure 3: Context-dependent visual information seeking" loading="lazy">
+    <figcaption><b>Figure 3. Context-dependent visual information seeking.</b> (a) Proportion of Look requests containing each information type, grouped by the preceding manipulation phase. Initial decisions are grouped with Approach. (b) Comparison of selected information types following normal and failed executions of lifting and release actions. (c) Representative examples of visual information seeking across manipulation phases and execution outcomes, showing the selected views, information types, and associated Look notes. Each Look request may contain multiple information types; percentages therefore need not sum to 100%. The information sought by the policy varies with both the manipulation phase and the outcome of the preceding physical action.</figcaption>
+  </figure>
+
+  <h3><span class="snum">3.2</span>Effectiveness of viewpoint selection</h3>
+  <div class="prose">
+    <p><b>Viewpoint adequacy.</b> The adequacy of each selected view is assessed based on the visibility of the key objects and regions specified in the model’s observation purpose. 78.9% of the selected views are adequate, while 15.3% and 5.7% are partially adequate and inadequate, respectively.</p>
+    <p><b>Limitations.</b> Among partially adequate and inadequate views, occlusion by the robot itself is the predominant limiting factor (81.1%). Even when the policy can freely specify viewpoints, the physical structure of the robot remains a major constraint on visual information acquisition.</p>
+    <p><b>Complementarity.</b> Relative to the default camera observations and any preceding Look observations, 88.1% of the selected views provide useful additional visual cues. Across successive requests, the proportion revealing previously unseen information decreases from 43.9% in the first Look to 25.5% in the third, yet 58.5% of third Looks provide finer visual details and 86.4% provide additional spatial cues.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/fig4.png" alt="Figure 4: Effectiveness of viewpoint selection" loading="lazy">
+    <figcaption><b>Figure 4. Effectiveness of viewpoint selection.</b> (a) Adequacy of selected viewpoints with respect to their intended observation purposes. (b) Limiting factors in partially adequate and inadequate views. (c) Types of complementary visual contributions overall and across successive Look requests. (d, e) Qualitative examples of limiting factors and complementary contributions, respectively, shown alongside reference observations and their associated Look notes. Multiple limiting factors and contribution types may apply to a single view.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 6 ============ -->
+<section id="actions">
+  <h2><span class="num">4</span>From Visual Evidence to Actions</h2>
+
+  <h3><span class="snum">4.1</span>From acquired information to decisions</h3>
+  <div class="split">
+    <figure class="fig narrow">
+      <img src="static/images/fig5.png" alt="Figure 5: From acquired visual information to action decisions" loading="lazy">
+      <figcaption><b>Figure 5. From acquired visual information to action decisions.</b> (a) Action parameterization: the policy estimates the height of the box and determines the required downward displacement. (b) Action readiness: the policy assesses the spatial relationship between the mug and the supporting surface before releasing the gripper. (c) Sequential information gathering: the policy identifies unresolved information needs and integrates complementary observations to determine the subsequent physical action. Each example presents the observation purpose, excerpts from the reasoning summaries, and the subsequent action.</figcaption>
+    </figure>
+    <div class="prose">
+      <p><b>(a) Action parameterization: how to act.</b> Before lowering the box into the bin, the policy requests an additional view to assess the clearance beneath the box and its alignment with the bin. Based on the acquired observation, the model estimates the height of the box bottom and determines that a downward displacement of approximately 8 cm is needed.</p>
+      <p><b>(b) Action readiness: whether to act.</b> The policy requests an additional view to examine the spatial relationship between the mug base and the table before releasing the gripper. It observes that the mug is upright and close to the supporting surface, and opens the gripper while maintaining the current arm pose.</p>
+      <p><b>(c) Sequential information gathering: what to observe next.</b> The policy requests an initial view to locate the mug opening and the held spoon. Still uncertain about the spoon, which is occluded by the robot, it requests another view of the lower end of the spoon and the mug rim, then combines spatial information from the two observations to determine the target gripper position and downward displacement.</p>
+    </div>
+  </div>
+  <div class="vgroup" data-cols="3">
+    <div class="vgroup-head"><h4>Figure 5 episodes · Active Views (Oracle)</h4><div class="viewtoggle"></div></div>
+    <figure class="ep"><div class="ep-h"><span>(a) LargerObjectRaisinBoxInBin</span><span class="tag ok">success</span></div><video data-base="static/videos/fig5a_raisinbox_oracle_ep0" data-t="5.3"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>(b) ReorientRedMug</span><span class="tag ok">success</span></div><video data-base="static/videos/fig5b_redmug_oracle_ep3" data-t="39.3"></video></figure>
+    <figure class="ep"><div class="ep-h"><span>(c) UtensilsInMug</span><span class="tag ok">success</span></div><video data-base="static/videos/fig5c_utensils_oracle_ep4" data-t="5.0"></video></figure>
+  </div>
+
+  <h3><span class="snum">4.2</span>Effects on physical action outcomes</h3>
+  <div class="split">
+    <div class="prose">
+      <p><b>Physical action success.</b> Active Views achieves higher success rates than Default Views across all four manipulation phases involving physical interactions with objects. Grasping and Lifting increase from 20.3% to 48.0% and from 32.1% to 63.1%, while Transport and Placement increase from 73.8% to 88.9% and from 49.8% to 80.7%. The benefits extend across diverse forms of physical interaction rather than being restricted to a particular manipulation phase.</p>
+      <p><b>Failure recovery.</b> Active Views recovers from 35% of grasp failures within a single additional attempt, compared to 16% for Default Views. This advantage persists across subsequent attempts, with the eventual recovery rate by the end of the episode increasing from 56% to 80%.</p>
+    </div>
+    <figure class="fig narrow">
+      <img src="static/images/fig6.png" alt="Figure 6: Physical action outcomes" loading="lazy">
+      <figcaption><b>Figure 6. Physical action outcomes with and without active perception.</b> (a) Task-averaged action success rates across four manipulation phases, including only tasks with at least three actions in the corresponding phase under both observation settings. (b) Cumulative recovery rate following a failed grasp as a function of the number of additional grasp attempts. Eventual denotes recovery by the end of the episode, regardless of the number of additional attempts.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section id="limitations">
+  <h2><span class="num">5</span>Limitations Beyond Active Perception</h2>
+  <div class="prose">
+    <p>Active perception facilitates the acquisition of manipulation-relevant visual information and improves physical action outcomes. Nevertheless, acquiring relevant visual evidence does not guarantee successful manipulation. Through illustrative failure cases, we examine limitations of MLLM-based robot policies that cannot be addressed through visual information acquisition alone.</p>
+  </div>
+  <figure class="fig">
+    <img src="static/images/fig7.png" alt="Figure 7: Failure cases despite active perception" loading="lazy">
+    <figcaption><b>Figure 7. Failure cases despite active perception.</b> (a) Visual interpretation: the policy overlooks task-relevant objects despite their visibility in the observations. (b) Embodiment-aware planning: the policy fails to adequately account for the robot’s kinematic constraints and potential collisions. (c) Object-aware planning: the policy selects manipulation strategies that do not adequately account for object-specific physical properties. Each example presents the default camera observations, a selected view, the model’s note, and a description of the observed failure.</figcaption>
+  </figure>
+
+  <div class="vgroup" data-cols="2">
+    <div class="vgroup-head"><h4>(a) Visual interpretation</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">Active perception improves access to visual information but does not guarantee its accurate interpretation. The model can fail to interpret the scene accurately and consistently even when relevant visual evidence is available.</p>
+    <figure class="ep">
+      <div class="ep-h"><span>MoveBananaToBagelPlate</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7a1_banana_oracle_ep4" data-t="14.1"></video>
+      <figcaption>The model concludes that both bananas have been transferred to the target plate and terminates manipulation, even though the second banana remains visible on the original plate.</figcaption>
+    </figure>
+    <figure class="ep">
+      <div class="ep-h"><span>RecycleCartonsVerticalCrate</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7a2_crate_oracle_ep0" data-view="left" data-t="49.4"></video>
+      <figcaption>The model initially recognizes that a carton has fallen onto the floor but fails to identify it in subsequent observations despite its continued visibility, concluding that no cartons remain to be transferred. (Shown: the left over-shoulder camera given to the policy; the fallen carton lies on the floor at the bottom of the view.)</figcaption>
+    </figure>
+  </div>
+
+  <div class="vgroup" data-cols="2">
+    <div class="vgroup-head"><h4>(b) Embodiment-aware planning</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">Successful manipulation requires action planning that accounts for both the spatial state of the manipulated object and the physical constraints of the robot itself, anticipating the feasibility and physical consequences of planned actions.</p>
+    <figure class="ep">
+      <div class="ep-h"><span>ReorientWhiteMugs</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7b1_whitemugs_oracle_ep4" data-t="28.5"></video>
+      <figcaption>The model reorients the mug into an upright pose but brings the robot into a configuration where joint limits prevent further descent, and fails to find a feasible configuration for placing the mug on the table.</figcaption>
+    </figure>
+    <figure class="ep">
+      <div class="ep-h"><span>ReorientWhiteMugs</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7b2_whitemugs_oracle_ep2" data-t="9.7"></video>
+      <figcaption>Although the model acquires an additional observation to inspect potential obstructions around the robot, its subsequent motion causes the wrist to collide with and topple a mug that should remain upright.</figcaption>
+    </figure>
+  </div>
+
+  <div class="vgroup" data-cols="2">
+    <div class="vgroup-head"><h4>(c) Object-aware planning</h4><div class="viewtoggle"></div></div>
+    <p class="vdesc">Understanding an object’s position and orientation alone is insufficient for determining an appropriate manipulation strategy; it requires reasoning about manipulation affordances arising from object geometry and physical properties.</p>
+    <figure class="ep">
+      <div class="ep-h"><span>PickDrill</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7c1_pickdrill_oracle_ep2" data-t="5.2"></video>
+      <figcaption>The model examines the grasp state of the drill through additional observations but fails to identify a stable grasp strategy, causing the drill to repeatedly rotate within the gripper or slip out during lifting.</figcaption>
+    </figure>
+    <figure class="ep">
+      <div class="ep-h"><span>BagelsOnPlate</span><span class="tag fail">failure</span></div>
+      <video data-base="static/videos/fig7c2_bagels_oracle_ep3" data-t="9.8"></video>
+      <figcaption>The model repeatedly attempts to grasp the bagel across its width, even though its width exceeds the maximum opening of the gripper, without exploring alternative grasp strategies such as its central hole.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section id="conclusion" class="prose">
+  <h2><span class="num">6</span>Conclusion</h2>
+  <p>General-purpose MLLMs can achieve substantially improved manipulation performance without additional training when equipped with the ability to actively acquire visual information, and policy-directed viewpoint selection plays an important role in these improvements. These benefits are largely retained when additional views are reconstructed from existing observations. Nevertheless, reliable visual interpretation, embodiment-aware planning, and reasoning about manipulation affordances remain important challenges.</p>
+</section>
+
+<section id="bibtex">
+  <h2>BibTeX</h2>
+  <div class="bib">
+    <button type="button" class="copy">Copy</button>
+<pre><code>@misc{an2026understanding,
+  title  = {Understanding Active Perception in MLLM-Based Robot Policies},
+  author = {An, Sohyun and Xie, Tong and Hsieh, Cho-Jui},
+  year   = {2026}
+}</code></pre>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>Videos: simulator recordings at 15 fps (one frame per control step), played at 2× by default. <i>External view</i> is rendered for viewing only and is not provided to the policy; <i>Policy cameras</i> shows the three predefined cameras the policy receives (left over-shoulder, right over-shoulder, wrist).</p>
+</footer>
+
+<script src="static/main.js?v=202612120752"></script>
+</body>
+</html>
