@@ -224,3 +224,6 @@ details.more .tab.center { margin-top: 2rem; }
 .toc .tg[aria-expanded="true"]::before { transform: rotate(-135deg); margin-top: .2rem; }
 .toc .tg:hover { background: var(--panel); color: var(--fg); }
 section[id], h3[id] { scroll-margin-top: 1rem; }
+.links a.soon { color: var(--muted); border-style: dashed; cursor: default; }
+.links a.soon:hover { background: none; color: var(--muted); }
+.links a.soon small { font-size: .8em; }
